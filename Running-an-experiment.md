@@ -15,13 +15,13 @@ This page document how to run an experiment with scops and cluster instances.
 
 3/ In that directory, you need to add a file `node_resume.lst` which contains a list of nodes that will be assigned initially to the cluster instance
 
-4/ Copy in that directory the scripts to control the cluster instance: `extra_command_slurm.sh`, `extra_end_action.sh` and `extra_start_action.sh`.
+4/ Copy in that directory the scripts to control the cluster instance: `extra_command_slurm.sh`, `extra_end_action.sh` and `extra_start_action.sh` that are located in `ci_template_PizDaint-slurm-18.08.8`.
 
 As an example, here is a `ls CI-NAME1` on such a directory:
 ```
-ci_CE_ich_20190303000000_20190309235959.trace
-ci_CE_ich_20190303000000_20190309235959.trace_etc_group
-ci_CE_ich_20190303000000_20190309235959.trace_etc_passwd
+ci_CI-NAME1_20190303000000_20190309235959.trace
+ci_CI-NAME1_20190303000000_20190309235959.trace_etc_group
+ci_CI-NAME1_20190303000000_20190309235959.trace_etc_passwd
 extra_command_slurm.sh
 extra_end_action.sh
 extra_start_action.sh
@@ -30,40 +30,48 @@ slurmcfg/
 slurmdb_tbl_slurm-18.08.8.sql
 ```
 
-# Edit the scops configuration to use the cluster instance
+# Create a file to be used by scops to obtain the cluster instance configuration
 
-Once the CI-NAME1 directory is created, we need to configure scops to access it.
+Once the CI-NAME1 directory is created, we need to configure scops to access its configuration.
 For doing so, we need:
 
-1/ Edit the `scops.py` file to add the reference of the cluster instance, you will need to define some parameters such as its predicate functions or its priority parameter. Here is an example:
+Create a JSON file as follow shown in `ci_template.json`:
 ```
-Cluster(location='192.168.0.10:33445',
-        priority_w=[500,500],
-        share={'mc': 0.19, 'gpu': 0.25},
-        predicate=AvgJobWaitTime,
-        predicate_values=ga['pred_value'],
-        node_types=['gpu', 'mc'],
-        observer=SlurmResourceObserver(),
-        broker=SlurmResourceBroker())
+{
+    "name": "CI-NAME1",
+    "group": "CI-GROUP",
+    "node_types": [ "mc", "gpu" ],
+    "model": {
+        "pw": [ 0, 0],
+        "share": {"mc": 0, "gpu": 0},
+        "pred": "mypredfunction",
+        "pred_value": [0]
+    },
+    "deploy": {
+        "context": "..",
+        "trace": "ci_CI-NAME1_20190303000000_20190309235959.trace",
+        "template": "CI-NAME1",
+        "nodelist": "nid[00000-00001]"
+    }
+}
 ```
-The location is an IP+PORT of where the Slurm-Replay container of a cluster instance is started. You can have multiple cluster instances on the same hosts but need to have a port number with at least a difference of 10 (Slurm-Replay starts many services with unique ports).
-You can see an example of 10 cluster instances created in the original `scops.py` file.
+you will need to define some parameters such as its predicate functions and values (pred, pred_value), its priority weight parameters (pw) or its share of resources (share). For deployment, it should also includes where to find the trace (trace) and for docker deployment it should also include the context, nodelist and the repository where to find the Slurm-Replay files.
 
-# Start the cluster instances
+# Start scops and the cluster instances
 
-To start the experiment you need to edit and to execute the script `start_exp.sh`.
-Edit the script:
-- Add in the `ci` array the name of the directory like CI-NAME1,
-- Change the working dir to the directory containing the CI-NAME1 directory (variable WDIR)
+To start the experiment with Slurm as a node provisioner for the deployment:
 
-This script will start the Slurm-Replay containers (more precisely, it will call `start_ci.sh` which will instantiate the container). It is meant to be executed by Slurm and will gather the node list from it, however, the IP of such nodes should match the location defined in `scops.py`
+1/ you need to edit the deployment scripts in `deployment/slurm` to setup the right path for variable `WDIR`, `LDIR`, `DATA_PATH`, `DATA_EXEC` and `CI_PATH` for `deploy_cis.sh` `deploy_msa.sh` `start_ci.sh` and `start_msa.sh`.
 
-# Start Scops
+2/ in `deploy_cis.sh` you also need to setup the variable `ci` such as `ci=( "CI-NAME1")` for instance.
 
-Once the cluster instances are started, Slurm-Replay will be activated and it will configure itself from the data in the cluster instance directory. Once that is done it will wait for a file to be deleted, such file is outside of the container (mounted inside the container). We can now start Scops and once started to delete these specific files to let Slurm-Replay consume the traces of each cluster instances.
+3/ To start the experiment with Slurm you need to execute `deploy_msa.sh` and then `deploy_cis.sh`.
 
-To start Scops, you first need to build the container and instantiate it. Scops should run on a server that can access the nodes where the cluster instances are running (it will access them with REST calls). Inside the container just execute the command `scops` and it will register the cluster instances. Once that is done, delete the aforementioned files to let Slurm-Replay execute the traces.
+The script `deploy_msa.sh` will start the microservices. The elastic microservice will wait for all cluster instances to be registered before to start doing resource distribution. Such cluster instances are registered by invoking a REST endpoint of the register service also started by `deploy_msa.sh`.
+ 
+Once the cluster instances are started, Slurm-Replay will be activated and it will configure itself from the data in the cluster instance directory. Once that is done it will wait for a file to be deleted, such file is outside of the container (mounted inside the container).
+When the elastic service has acknowledge all cluster instances and all cluster instances have been deployed and are blocking, we can now initiate the experiment by deleting these specific files to let Slurm-Replay consume the traces of each cluster instances.
 
 # End Scops
 
-Once a cluster instance Slurm-Replay has consumed its trace, it will block again for a file to be deleted, this is to synchronise all cluster instances ending (not having jobs running does not mean that a cluster instance does not have nodes to offer). Once such files are created for all cluster instances, you need to delete them and each Slurm-Replay will terminate. Now, you can stop Scops.
+Once a cluster instance Slurm-Replay has consumed its trace, it will block again for a file to be deleted, this is to synchronise all cluster instances ending (not having jobs running does not mean that a cluster instance does not have nodes to offer). Once such files are created for all cluster instances, you need to delete them and each Slurm-Replay will terminate. Now, you can stop all microservices.
