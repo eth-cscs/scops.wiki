@@ -2,7 +2,7 @@ This page document how to run an experiment with scops and cluster instances.
 
 # Pre-requisites
 
-- You need to have uploaded the image of a Slurm-Replay container in your container repository, this image will be instantiated to create a cluster instance. Slurm-Replay can be found [here](github.com/eth-cscs/slurm-replay).
+- You need to have uploaded the image of a Slurm-Replay container in your container repository, this image will be instantiated to create a cluster instance. Slurm-Replay can be found [here](https://github.com/eth-cscs/slurm-replay).
 
 # Preparing the cluster instance
 
